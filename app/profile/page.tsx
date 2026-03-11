@@ -1,12 +1,15 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { User, Dumbbell, Calendar, Flame, Trash2, ChevronRight, Scale } from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import { User, Dumbbell, Calendar, Trash2, ChevronRight, Scale, LogOut } from 'lucide-react';
 import { useWorkoutStore } from '@/lib/workout-store';
 import { getAllSessions, clearAllData } from '@/lib/db';
 import { Button } from '@/components/shared/Button';
+import { createClient } from '@/lib/supabase';
 
 export default function ProfilePage() {
+  const router = useRouter();
   const { weightUnit, setWeightUnit, userName, setUserName } = useWorkoutStore();
   const [editingName, setEditingName] = useState(false);
   const [nameInput, setNameInput] = useState(userName);
@@ -14,8 +17,18 @@ export default function ProfilePage() {
   const [totalVolume, setTotalVolume] = useState(0);
   const [showClearConfirm, setShowClearConfirm] = useState(false);
   const [clearing, setClearing] = useState(false);
+  const [userEmail, setUserEmail] = useState('');
 
   useEffect(() => {
+    const supabase = createClient();
+    supabase.auth.getUser().then(({ data: { user } }) => {
+      if (user?.email) setUserEmail(user.email);
+      if (user?.user_metadata?.full_name && !userName) {
+        setUserName(user.user_metadata.full_name);
+        setNameInput(user.user_metadata.full_name);
+      }
+    });
+
     getAllSessions().then(sessions => {
       const completed = sessions.filter(s => s.endedAt);
       setTotalWorkouts(completed.length);
@@ -28,9 +41,13 @@ export default function ProfilePage() {
     });
   }, []);
 
-  const handleSaveName = () => {
-    setUserName(nameInput.trim());
+  const handleSaveName = async () => {
+    const trimmed = nameInput.trim();
+    setUserName(trimmed);
     setEditingName(false);
+    // Also update Supabase user metadata
+    const supabase = createClient();
+    await supabase.auth.updateUser({ data: { full_name: trimmed } });
   };
 
   const handleClearData = async () => {
@@ -42,42 +59,43 @@ export default function ProfilePage() {
     setClearing(false);
   };
 
+  const handleSignOut = async () => {
+    const supabase = createClient();
+    await supabase.auth.signOut();
+    router.push('/auth/login');
+    router.refresh();
+  };
+
   return (
     <div className="min-h-screen bg-app">
       {/* Header */}
       <div className="px-5 pt-[calc(20px+env(safe-area-inset-top))] pb-6 border-b border-border">
-        {/* Avatar */}
         <div className="flex items-center gap-4">
           <div
-            className="w-16 h-16 rounded-2xl flex items-center justify-center"
+            className="w-16 h-16 rounded-2xl flex items-center justify-center flex-shrink-0"
             style={{ background: 'var(--color-accent-light)' }}
           >
             <User size={28} color="var(--color-accent)" strokeWidth={1.5} />
           </div>
-          <div>
+          <div className="flex-1 min-w-0">
             {editingName ? (
-              <div className="flex items-center gap-2">
-                <input
-                  type="text"
-                  value={nameInput}
-                  onChange={e => setNameInput(e.target.value)}
-                  onBlur={handleSaveName}
-                  onKeyDown={e => e.key === 'Enter' && handleSaveName()}
-                  className="h-9 px-3 bg-surface rounded-xl border border-border text-sm font-semibold text-text focus:border-accent transition-colors"
-                  style={{ outline: 'none', width: '160px' }}
-                  autoFocus
-                  placeholder="Your name"
-                />
-              </div>
+              <input
+                type="text"
+                value={nameInput}
+                onChange={e => setNameInput(e.target.value)}
+                onBlur={handleSaveName}
+                onKeyDown={e => e.key === 'Enter' && handleSaveName()}
+                className="h-9 px-3 bg-surface rounded-xl border border-border text-sm font-semibold text-text focus:border-accent transition-colors w-full"
+                style={{ outline: 'none' }}
+                autoFocus
+                placeholder="Your name"
+              />
             ) : (
-              <button
-                onClick={() => setEditingName(true)}
-                className="text-left press-scale"
-              >
-                <p className="font-semibold text-[18px] text-text">
+              <button onClick={() => setEditingName(true)} className="text-left w-full press-scale">
+                <p className="font-semibold text-[18px] text-text truncate">
                   {userName || 'Add your name'}
                 </p>
-                <p className="text-[12px] text-3 mt-0.5">Tap to edit</p>
+                <p className="text-[12px] text-3 truncate">{userEmail}</p>
               </button>
             )}
           </div>
@@ -108,8 +126,7 @@ export default function ProfilePage() {
         <div>
           <p className="text-[11px] text-3 uppercase tracking-wider mb-3 font-semibold">Preferences</p>
           <div className="bg-surface rounded-2xl shadow-card overflow-hidden">
-            {/* Weight unit */}
-            <div className="flex items-center justify-between p-4 border-b border-border">
+            <div className="flex items-center justify-between p-4">
               <div className="flex items-center gap-3">
                 <Scale size={18} color="var(--color-text-3)" strokeWidth={1.8} />
                 <div>
@@ -122,12 +139,8 @@ export default function ProfilePage() {
                   <button
                     key={u}
                     onClick={() => setWeightUnit(u)}
-                    className={`px-4 h-9 text-sm font-medium transition-all press-scale ${
-                      weightUnit === u
-                        ? 'text-white'
-                        : 'text-2'
-                    }`}
-                    style={weightUnit === u ? { backgroundColor: 'var(--color-accent)' } : undefined}
+                    className="px-4 h-9 text-sm font-medium transition-all press-scale"
+                    style={weightUnit === u ? { backgroundColor: 'var(--color-accent)', color: 'white' } : { color: 'var(--color-text-2)' }}
                   >
                     {u}
                   </button>
@@ -137,10 +150,22 @@ export default function ProfilePage() {
           </div>
         </div>
 
-        {/* Danger zone */}
+        {/* Account */}
         <div>
-          <p className="text-[11px] text-3 uppercase tracking-wider mb-3 font-semibold">Data</p>
+          <p className="text-[11px] text-3 uppercase tracking-wider mb-3 font-semibold">Account</p>
           <div className="bg-surface rounded-2xl shadow-card overflow-hidden">
+            <button
+              onClick={handleSignOut}
+              className="w-full flex items-center justify-between p-4 press-scale border-b border-border"
+            >
+              <div className="flex items-center gap-3">
+                <LogOut size={18} color="var(--color-text-3)" strokeWidth={1.8} />
+                <p className="text-sm font-medium text-text">Sign Out</p>
+              </div>
+              <ChevronRight size={16} color="var(--color-text-3)" />
+            </button>
+
+            {/* Clear data */}
             {!showClearConfirm ? (
               <button
                 onClick={() => setShowClearConfirm(true)}
@@ -160,33 +185,16 @@ export default function ProfilePage() {
                 <p className="text-sm font-medium text-text">Are you sure?</p>
                 <p className="text-[13px] text-3">This will permanently delete all your workout data. This cannot be undone.</p>
                 <div className="flex gap-2">
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => setShowClearConfirm(false)}
-                    className="flex-1"
-                  >
-                    Cancel
-                  </Button>
-                  <Button
-                    variant="danger"
-                    size="sm"
-                    onClick={handleClearData}
-                    loading={clearing}
-                    className="flex-1"
-                  >
-                    Delete All
-                  </Button>
+                  <Button variant="secondary" size="sm" onClick={() => setShowClearConfirm(false)} className="flex-1">Cancel</Button>
+                  <Button variant="danger" size="sm" onClick={handleClearData} loading={clearing} className="flex-1">Delete All</Button>
                 </div>
               </div>
             )}
           </div>
         </div>
 
-        {/* App info */}
         <div className="text-center pt-2 pb-4">
           <p className="text-[11px] text-3">SnapLift v1.0.0</p>
-          <p className="text-[11px] text-3 mt-0.5">AI-powered workout logging</p>
         </div>
       </div>
     </div>
